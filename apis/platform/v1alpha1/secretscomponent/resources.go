@@ -64,6 +64,7 @@ spec:
     tls:
       enabled: false
       issuerRef:
+        type: "managed"
         name: "openbao-ca"
         kind: "Issuer"
     replicas: 3

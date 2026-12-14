@@ -1,5 +1,6 @@
 ---
 # +operator-builder:resource:field=openbao.tls.enabled,value=true,include
+# +operator-builder:resource:field=openbao.tls.issuerRef.type,value="managed",include
 apiVersion: cert-manager.io/v1
 kind: Issuer
 metadata:
@@ -14,6 +15,7 @@ spec:
   selfSigned: {}
 ---
 # +operator-builder:resource:field=openbao.tls.enabled,value=true,include
+# +operator-builder:resource:field=openbao.tls.issuerRef.type,value="managed",include
 apiVersion: cert-manager.io/v1
 kind: Certificate
 metadata:
@@ -39,6 +41,7 @@ spec:
     kind: Issuer
 ---
 # +operator-builder:resource:field=openbao.tls.enabled,value=true,include
+# +operator-builder:resource:field=openbao.tls.issuerRef.type,value="managed",include
 apiVersion: cert-manager.io/v1
 kind: Issuer
 metadata:
@@ -79,12 +82,30 @@ spec:
     - digital signature
     - key encipherment
   issuerRef:
+    # +operator-builder:field:name=openbao.tls.issuerRef.type,arbitrary,default="managed",type=string,description=`
+    # Who provides the issuer of the server certificate.  One of 'managed' or 'unmanaged'.
+    #
+    # managed: this component creates a self-signed CA (the openbao-selfsigned Issuer,
+    # and the openbao-ca Certificate, Secret and Issuer) and issues the server
+    # certificate from it.  The server certificate always uses the openbao-ca Issuer,
+    # regardless of openbao.tls.issuerRef.name and openbao.tls.issuerRef.kind.
+    #
+    # unmanaged: the issuer named by openbao.tls.issuerRef.name and
+    # openbao.tls.issuerRef.kind is provided by the consumer and must already exist.
+    # No CA is created.
+    #
+    # +kubebuilder:validation:Enum=managed;unmanaged`
+
     # +operator-builder:field:name=openbao.tls.issuerRef.name,default="openbao-ca",type=string,description=`
-    # Name of the issuer of the server certificate.  The default is the self-signed CA
-    # issuer this component creates.`
+    # Name of the issuer of the server certificate.  Only used when
+    # openbao.tls.issuerRef.type is unmanaged.  When managed, the name is always
+    # openbao-ca regardless of this value.`
     name: openbao-ca
     # +operator-builder:field:name=openbao.tls.issuerRef.kind,default="Issuer",type=string,description=`
     # Kind of the issuer of the server certificate.  One of 'Issuer' or 'ClusterIssuer'.
+    #
+    # Only used when openbao.tls.issuerRef.type is unmanaged.  When managed, the kind
+    # is always Issuer regardless of this value.
     #
     # +kubebuilder:validation:Enum=Issuer;ClusterIssuer`
     kind: Issuer
