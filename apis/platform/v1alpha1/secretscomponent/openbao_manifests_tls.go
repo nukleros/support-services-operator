@@ -41,9 +41,14 @@ func CreateIssuerNamespaceOpenbaoSelfsigned(
 		return []client.Object{}, nil
 	}
 
+	if parent.Spec.Openbao.Tls.IssuerRef.Type != "managed" {
+		return []client.Object{}, nil
+	}
+
 	var resourceObj = &unstructured.Unstructured{
 		Object: map[string]interface{}{
 			// +operator-builder:resource:field=openbao.tls.enabled,value=true,include
+			// +operator-builder:resource:field=openbao.tls.issuerRef.type,value="managed",include
 			"apiVersion": "cert-manager.io/v1",
 			"kind":       "Issuer",
 			"metadata": map[string]interface{}{
@@ -79,9 +84,14 @@ func CreateCertNamespaceOpenbaoCa(
 		return []client.Object{}, nil
 	}
 
+	if parent.Spec.Openbao.Tls.IssuerRef.Type != "managed" {
+		return []client.Object{}, nil
+	}
+
 	var resourceObj = &unstructured.Unstructured{
 		Object: map[string]interface{}{
 			// +operator-builder:resource:field=openbao.tls.enabled,value=true,include
+			// +operator-builder:resource:field=openbao.tls.issuerRef.type,value="managed",include
 			"apiVersion": "cert-manager.io/v1",
 			"kind":       "Certificate",
 			"metadata": map[string]interface{}{
@@ -130,9 +140,14 @@ func CreateIssuerNamespaceOpenbaoCa(
 		return []client.Object{}, nil
 	}
 
+	if parent.Spec.Openbao.Tls.IssuerRef.Type != "managed" {
+		return []client.Object{}, nil
+	}
+
 	var resourceObj = &unstructured.Unstructured{
 		Object: map[string]interface{}{
 			// +operator-builder:resource:field=openbao.tls.enabled,value=true,include
+			// +operator-builder:resource:field=openbao.tls.issuerRef.type,value="managed",include
 			"apiVersion": "cert-manager.io/v1",
 			"kind":       "Issuer",
 			"metadata": map[string]interface{}{
@@ -202,12 +217,30 @@ func CreateCertNamespaceOpenbaoTls(
 					"key encipherment",
 				},
 				"issuerRef": map[string]interface{}{
+					// controlled by field: openbao.tls.issuerRef.type
+
 					// controlled by field: openbao.tls.issuerRef.name
-					//  Name of the issuer of the server certificate.  The default is the self-signed CA
-					//  issuer this component creates.
+					//  Who provides the issuer of the server certificate.  One of 'managed' or 'unmanaged'.
+
+					//  managed: this component creates a self-signed CA (the openbao-selfsigned Issuer,
+					//  and the openbao-ca Certificate, Secret and Issuer) and issues the server
+					//  certificate from it.  The server certificate always uses the openbao-ca Issuer,
+					//  regardless of openbao.tls.issuerRef.name and openbao.tls.issuerRef.kind.
+
+					//  unmanaged: the issuer named by openbao.tls.issuerRef.name and
+					//  openbao.tls.issuerRef.kind is provided by the consumer and must already exist.
+					//  No CA is created.
+
+					//  +kubebuilder:validation:Enum=managed;unmanaged
+					//  Name of the issuer of the server certificate.  Only used when
+					//  openbao.tls.issuerRef.type is unmanaged.  When managed, the name is always
+					//  openbao-ca regardless of this value.
 					"name": parent.Spec.Openbao.Tls.IssuerRef.Name,
 					// controlled by field: openbao.tls.issuerRef.kind
 					//  Kind of the issuer of the server certificate.  One of 'Issuer' or 'ClusterIssuer'.
+					//  Only used when openbao.tls.issuerRef.type is unmanaged.  When managed, the kind
+					//  is always Issuer regardless of this value.
+
 					//  +kubebuilder:validation:Enum=Issuer;ClusterIssuer
 					"kind": parent.Spec.Openbao.Tls.IssuerRef.Kind,
 				},
