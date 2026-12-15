@@ -64,13 +64,13 @@ func MutateStatefulSetNamespaceOpenbao(
 	}
 
 	if found {
-		templateSlice, ok := templates.([]interface{})
+		templateSlice, ok := templates.([]any)
 		if !ok {
 			return nil, fmt.Errorf("expected spec.volumeClaimTemplates to be a slice, got %T", templates)
 		}
 
 		for _, template := range templateSlice {
-			templateMap, ok := template.(map[string]interface{})
+			templateMap, ok := template.(map[string]any)
 			if !ok {
 				continue
 			}
@@ -82,7 +82,7 @@ func MutateStatefulSetNamespaceOpenbao(
 				continue
 			}
 
-			specMap, ok := templateMap["spec"].(map[string]interface{})
+			specMap, ok := templateMap["spec"].(map[string]any)
 			if !ok {
 				continue
 			}
@@ -171,33 +171,33 @@ func mutateOpenbaoTLS(u *unstructured.Unstructured) error {
 		return fmt.Errorf("pod spec not found in the openbao StatefulSet, unable to enable tls: %v", err)
 	}
 
-	podSpec, ok := rawPodSpec.(map[string]interface{})
+	podSpec, ok := rawPodSpec.(map[string]any)
 	if !ok {
 		return fmt.Errorf("expected the openbao StatefulSet pod spec to be a map, got %T", rawPodSpec)
 	}
 
-	volumes, _ := podSpec["volumes"].([]interface{})
-	podSpec["volumes"] = append(volumes, map[string]interface{}{
+	volumes, _ := podSpec["volumes"].([]any)
+	podSpec["volumes"] = append(volumes, map[string]any{
 		"name": openbaoTLSVolumeName,
-		"secret": map[string]interface{}{
+		"secret": map[string]any{
 			"secretName":  openbaoTLSSecretName,
 			"defaultMode": int64(0o440),
 			// listing the keys makes the kubelet refuse to mount the volume, and so
 			// start the pod, until every key exists.  without them, a Secret that has
 			// no ca.crt would start openbao with a missing leader_ca_cert_file.
-			"items": []interface{}{
-				map[string]interface{}{"key": "tls.crt", "path": "tls.crt"},
-				map[string]interface{}{"key": "tls.key", "path": "tls.key"},
-				map[string]interface{}{"key": openbaoTLSCAKey, "path": openbaoTLSCAKey},
+			"items": []any{
+				map[string]any{"key": "tls.crt", "path": "tls.crt"},
+				map[string]any{"key": "tls.key", "path": "tls.key"},
+				map[string]any{"key": openbaoTLSCAKey, "path": openbaoTLSCAKey},
 			},
 		},
 	})
 
 	for _, field := range []string{"initContainers", "containers"} {
-		containers, _ := podSpec[field].([]interface{})
+		containers, _ := podSpec[field].([]any)
 
 		for _, raw := range containers {
-			container, _ := raw.(map[string]interface{})
+			container, _ := raw.(map[string]any)
 
 			name, _ := container["name"].(string)
 			if name != "openbao" && name != "bao-init" {
@@ -213,22 +213,22 @@ func mutateOpenbaoTLS(u *unstructured.Unstructured) error {
 	return nil
 }
 
-func mutateOpenbaoTLSContainer(container map[string]interface{}, name string) error {
-	mounts, _ := container["volumeMounts"].([]interface{})
-	container["volumeMounts"] = append(mounts, map[string]interface{}{
+func mutateOpenbaoTLSContainer(container map[string]any, name string) error {
+	mounts, _ := container["volumeMounts"].([]any)
+	container["volumeMounts"] = append(mounts, map[string]any{
 		"name":      openbaoTLSVolumeName,
 		"mountPath": openbaoTLSDir,
 		"readOnly":  true,
 	})
 
 	// BAO_API_ADDR refers to BAO_K8S_POD_NAME, which has to be defined before it.
-	env, _ := container["env"].([]interface{})
-	out := make([]interface{}, 0, len(env)+1)
+	env, _ := container["env"].([]any)
+	out := make([]any, 0, len(env)+1)
 
 	var podName, addr, apiAddr bool
 
 	for _, raw := range env {
-		entry, _ := raw.(map[string]interface{})
+		entry, _ := raw.(map[string]any)
 
 		switch entry["name"] {
 		case "BAO_K8S_POD_NAME":
@@ -239,7 +239,7 @@ func mutateOpenbaoTLSContainer(container map[string]interface{}, name string) er
 			addr = true
 			entry["value"] = "https://127.0.0.1:8200"
 
-			out = append(out, entry, map[string]interface{}{
+			out = append(out, entry, map[string]any{
 				"name":  "BAO_CACERT",
 				"value": openbaoTLSDir + "/" + openbaoTLSCAKey,
 			})
@@ -273,7 +273,7 @@ func mutateOpenbaoTLSContainer(container map[string]interface{}, name string) er
 
 // mutateOpenbaoServerTLS verifies the readiness probe against the CA and starts
 // the certificate reload watcher in front of the server script.
-func mutateOpenbaoServerTLS(container map[string]interface{}) error {
+func mutateOpenbaoServerTLS(container map[string]any) error {
 	const (
 		plainProbe = "bao status -tls-skip-verify"
 		tlsProbe   = "bao status"
@@ -281,14 +281,14 @@ func mutateOpenbaoServerTLS(container map[string]interface{}) error {
 
 	command, _, _ := unstructured.NestedFieldNoCopy(container, "readinessProbe", "exec", "command")
 
-	probe, _ := command.([]interface{})
+	probe, _ := command.([]any)
 	if len(probe) == 0 || probe[len(probe)-1] != plainProbe {
 		return fmt.Errorf("readiness probe %q not found in the openbao container, unable to enable tls", plainProbe)
 	}
 
 	probe[len(probe)-1] = tlsProbe
 
-	args, _ := container["args"].([]interface{})
+	args, _ := container["args"].([]any)
 
 	if len(args) == 0 {
 		return fmt.Errorf("server script not found in the openbao container args, unable to enable tls")
@@ -341,7 +341,7 @@ func mutateOpenbaoScheduling(u *unstructured.Unstructured, parent *platformv1alp
 			return fmt.Errorf("unable to read the pod tolerations: %w", err)
 		}
 
-		tolerations, _ := raw.([]interface{})
+		tolerations, _ := raw.([]any)
 
 		for _, entry := range spec.Tolerations {
 			toleration, err := parseOpenbaoToleration(entry)
@@ -366,7 +366,7 @@ func mutateOpenbaoScheduling(u *unstructured.Unstructured, parent *platformv1alp
 
 // parseOpenbaoToleration turns 'key=value:Effect' (operator Equal) or
 // 'key:Effect' (operator Exists) into a pod toleration.
-func parseOpenbaoToleration(entry string) (map[string]interface{}, error) {
+func parseOpenbaoToleration(entry string) (map[string]any, error) {
 	idx := strings.LastIndex(entry, ":")
 	if idx < 0 {
 		return nil, fmt.Errorf("invalid openbao.tolerations entry %q, expected key=value:Effect or key:Effect", entry)
@@ -383,7 +383,7 @@ func parseOpenbaoToleration(entry string) (map[string]interface{}, error) {
 		return nil, fmt.Errorf("invalid openbao.tolerations entry %q: key is empty", entry)
 	}
 
-	toleration := map[string]interface{}{
+	toleration := map[string]any{
 		"key":      key,
 		"operator": "Exists",
 		"effect":   effect,
@@ -409,21 +409,21 @@ func spreadOpenbaoAcrossZones(u *unstructured.Unstructured, podSpecPath []string
 		return fmt.Errorf("unable to read the pod anti-affinity: %w", err)
 	}
 
-	terms, _ := rawTerms.([]interface{})
+	terms, _ := rawTerms.([]any)
 	if !found || len(terms) == 0 {
 		return fmt.Errorf("pod anti-affinity term not found in the openbao StatefulSet, unable to spread across zones")
 	}
 
-	term, _ := terms[0].(map[string]interface{})
+	term, _ := terms[0].(map[string]any)
 
 	selector, found, err := unstructured.NestedMap(term, "podAffinityTerm", "labelSelector")
 	if err != nil || !found {
 		return fmt.Errorf("pod anti-affinity labelSelector not found in the openbao StatefulSet, unable to spread across zones: %v", err)
 	}
 
-	err = unstructured.SetNestedField(u.Object, map[string]interface{}{
-		"requiredDuringSchedulingIgnoredDuringExecution": []interface{}{
-			map[string]interface{}{
+	err = unstructured.SetNestedField(u.Object, map[string]any{
+		"requiredDuringSchedulingIgnoredDuringExecution": []any{
+			map[string]any{
 				"labelSelector": runtime.DeepCopyJSONValue(selector),
 				"topologyKey":   "kubernetes.io/hostname",
 			},
@@ -433,7 +433,7 @@ func spreadOpenbaoAcrossZones(u *unstructured.Unstructured, podSpecPath []string
 		return fmt.Errorf("unable to set the pod anti-affinity: %w", err)
 	}
 
-	constraint := map[string]interface{}{
+	constraint := map[string]any{
 		"maxSkew":            int64(1),
 		"topologyKey":        "topology.kubernetes.io/zone",
 		"whenUnsatisfiable":  "DoNotSchedule",
@@ -446,7 +446,7 @@ func spreadOpenbaoAcrossZones(u *unstructured.Unstructured, podSpecPath []string
 		constraint["minDomains"] = replicas
 	}
 
-	if err := unstructured.SetNestedField(u.Object, []interface{}{constraint},
+	if err := unstructured.SetNestedField(u.Object, []any{constraint},
 		append(podSpecPath, "topologySpreadConstraints")...); err != nil {
 		return fmt.Errorf("unable to set the pod topologySpreadConstraints: %w", err)
 	}
