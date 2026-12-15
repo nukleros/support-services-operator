@@ -20,6 +20,7 @@ import (
 	"fmt"
 	"strings"
 
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/runtime"
 	"sigs.k8s.io/controller-runtime/pkg/client"
@@ -29,6 +30,8 @@ import (
 	platformv1alpha1 "github.com/nukleros/support-services-operator/apis/platform/v1alpha1"
 	setupv1alpha1 "github.com/nukleros/support-services-operator/apis/setup/v1alpha1"
 )
+
+// +kubebuilder:rbac:groups=core,resources=secrets,verbs=get
 
 // MutateStatefulSetNamespaceOpenbao mutates the StatefulSet resource with name openbao.
 func MutateStatefulSetNamespaceOpenbao(
@@ -93,6 +96,12 @@ func MutateStatefulSetNamespaceOpenbao(
 	}
 
 	if parent.Spec.Openbao.Tls.Enabled {
+		if parent.Spec.Openbao.Tls.IssuerRef.Type == "unmanaged" {
+			if err := validateOpenbaoTLSSecret(parent, reconciler, req); err != nil {
+				return nil, err
+			}
+		}
+
 		if err := mutateOpenbaoTLS(u); err != nil {
 			return nil, err
 		}
@@ -104,6 +113,7 @@ func MutateStatefulSetNamespaceOpenbao(
 const (
 	openbaoTLSSecretName = "openbao-tls"
 	openbaoTLSVolumeName = "openbao-tls"
+	openbaoTLSCAKey      = "ca.crt"
 
 	// SIGHUP is the only way OpenBao reloads a listener certificate, so a
 	// background loop signals the server whenever cert-manager renews it.
@@ -117,6 +127,41 @@ while sleep 60; do
 done) &
 `
 )
+
+// validateOpenbaoTLSSecret checks that the unmanaged issuer wrote the issuing CA to
+// key ca.crt of the openbao-tls Secret, which the raft join (leader_ca_cert_file)
+// and the bao CLI (BAO_CACERT) trust.  cert-manager only writes ca.crt for issuer
+// types that know their issuing CA, such as ca and vault.  A Secret that does not
+// exist yet is not an error: cert-manager has not issued the certificate, and the
+// openbao-tls volume keeps the pods from starting until ca.crt is there.
+func validateOpenbaoTLSSecret(
+	parent *platformv1alpha1.SecretsComponent,
+	reconciler workload.Reconciler, req *workload.Request,
+) error {
+	key := client.ObjectKey{Namespace: parent.Spec.Namespace, Name: openbaoTLSSecretName}
+
+	secret := &unstructured.Unstructured{}
+	secret.SetAPIVersion("v1")
+	secret.SetKind("Secret")
+
+	if err := reconciler.Get(req.Context, key, secret); err != nil {
+		if apierrors.IsNotFound(err) {
+			return nil
+		}
+
+		return fmt.Errorf("unable to look up Secret %s: %w", key, err)
+	}
+
+	if ca, _, _ := unstructured.NestedString(secret.Object, "data", openbaoTLSCAKey); ca == "" {
+		issuerRef := parent.Spec.Openbao.Tls.IssuerRef
+
+		return fmt.Errorf("secret %s has no %s key: the unmanaged %s %s (openbao.tls.issuerRef) "+
+			"must write the issuing CA to %s, as the ca and vault issuer types do",
+			key, openbaoTLSCAKey, issuerRef.Kind, issuerRef.Name, openbaoTLSCAKey)
+	}
+
+	return nil
+}
 
 // mutateOpenbaoTLS mounts the openbao-tls Secret and points the server and the
 // init container at the https listener, trusting the CA from the same Secret.
@@ -137,6 +182,14 @@ func mutateOpenbaoTLS(u *unstructured.Unstructured) error {
 		"secret": map[string]interface{}{
 			"secretName":  openbaoTLSSecretName,
 			"defaultMode": int64(0o440),
+			// listing the keys makes the kubelet refuse to mount the volume, and so
+			// start the pod, until every key exists.  without them, a Secret that has
+			// no ca.crt would start openbao with a missing leader_ca_cert_file.
+			"items": []interface{}{
+				map[string]interface{}{"key": "tls.crt", "path": "tls.crt"},
+				map[string]interface{}{"key": "tls.key", "path": "tls.key"},
+				map[string]interface{}{"key": openbaoTLSCAKey, "path": openbaoTLSCAKey},
+			},
 		},
 	})
 
@@ -188,7 +241,7 @@ func mutateOpenbaoTLSContainer(container map[string]interface{}, name string) er
 
 			out = append(out, entry, map[string]interface{}{
 				"name":  "BAO_CACERT",
-				"value": openbaoTLSDir + "/ca.crt",
+				"value": openbaoTLSDir + "/" + openbaoTLSCAKey,
 			})
 		case "BAO_API_ADDR":
 			apiAddr = true
