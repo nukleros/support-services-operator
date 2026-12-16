@@ -115,6 +115,10 @@ const (
 	openbaoTLSVolumeName = "openbao-tls"
 	openbaoTLSCAKey      = "ca.crt"
 
+	// cert-manager records the issuer of a certificate on its Secret.
+	certManagerIssuerNameAnnotation = "cert-manager.io/issuer-name"
+	certManagerIssuerKindAnnotation = "cert-manager.io/issuer-kind"
+
 	// SIGHUP is the only way OpenBao reloads a listener certificate, so a
 	// background loop signals the server whenever cert-manager renews it.
 	openbaoTLSReloadWatcher = `(last=$(cksum ` + openbaoTLSDir + `/tls.crt)
@@ -134,6 +138,12 @@ done) &
 // types that know their issuing CA, such as ca and vault.  A Secret that does not
 // exist yet is not an error: cert-manager has not issued the certificate, and the
 // openbao-tls volume keeps the pods from starting until ca.crt is there.
+//
+// Only a Secret issued by the configured issuer is checked.  Any error here keeps
+// every resource from being applied, the openbao-tls Certificate included, so
+// failing on a Secret from a previous issuer would keep a corrected issuerRef from
+// ever reaching cert-manager.  cert-manager reissues that Secret from the
+// configured issuer, and the volume keeps the pods waiting meanwhile.
 func validateOpenbaoTLSSecret(
 	parent *platformv1alpha1.SecretsComponent,
 	reconciler workload.Reconciler, req *workload.Request,
@@ -152,9 +162,15 @@ func validateOpenbaoTLSSecret(
 		return fmt.Errorf("unable to look up Secret %s: %w", key, err)
 	}
 
-	if ca, _, _ := unstructured.NestedString(secret.Object, "data", openbaoTLSCAKey); ca == "" {
-		issuerRef := parent.Spec.Openbao.Tls.IssuerRef
+	issuerRef := parent.Spec.Openbao.Tls.IssuerRef
 
+	annotations := secret.GetAnnotations()
+	if annotations[certManagerIssuerNameAnnotation] != issuerRef.Name ||
+		annotations[certManagerIssuerKindAnnotation] != issuerRef.Kind {
+		return nil
+	}
+
+	if ca, _, _ := unstructured.NestedString(secret.Object, "data", openbaoTLSCAKey); ca == "" {
 		return fmt.Errorf("secret %s has no %s key: the unmanaged %s %s (openbao.tls.issuerRef) "+
 			"must write the issuing CA to %s, as the ca and vault issuer types do",
 			key, openbaoTLSCAKey, issuerRef.Kind, issuerRef.Name, openbaoTLSCAKey)

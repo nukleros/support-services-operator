@@ -72,13 +72,22 @@ func openbaoStatefulSet() *unstructured.Unstructured {
 }
 
 // tlsSecret returns an openbao-tls Secret in the openbao namespace with the given
-// keys, as cert-manager writes it.
-func tlsSecret(data map[string]any) *unstructured.Unstructured {
+// keys, as cert-manager writes it when the issuer of the given kind and name issues
+// it.  An empty issuer name leaves out the issuer annotations.
+func tlsSecret(issuerKind, issuerName string, data map[string]any) *unstructured.Unstructured {
 	u := &unstructured.Unstructured{}
 	u.SetAPIVersion("v1")
 	u.SetKind("Secret")
 	u.SetNamespace(testOpenbaoNamespace)
 	u.SetName(openbaoTLSSecretName)
+
+	if issuerName != "" {
+		u.SetAnnotations(map[string]string{
+			"cert-manager.io/issuer-name":  issuerName,
+			"cert-manager.io/issuer-kind":  issuerKind,
+			"cert-manager.io/issuer-group": "cert-manager.io",
+		})
+	}
 
 	if err := unstructured.SetNestedField(u.Object, data, "data"); err != nil {
 		panic(err)
@@ -153,20 +162,38 @@ func TestMutateStatefulSetNamespaceOpenbaoTlsCA(t *testing.T) {
 		{
 			name:       "unmanaged secret with ca.crt",
 			tlsEnabled: true, issuerType: "unmanaged",
-			existing: []client.Object{tlsSecret(map[string]any{"tls.crt": tlsCrt, "tls.key": tlsKey, "ca.crt": caCrt})},
+			existing: []client.Object{tlsSecret("ClusterIssuer", "corp-acme", map[string]any{"tls.crt": tlsCrt, "tls.key": tlsKey, "ca.crt": caCrt})},
 			wantKeys: []string{"tls.crt", "tls.key", "ca.crt"},
 		},
 		{
 			name:       "unmanaged secret without ca.crt",
 			tlsEnabled: true, issuerType: "unmanaged",
-			existing: []client.Object{tlsSecret(map[string]any{"tls.crt": tlsCrt, "tls.key": tlsKey})},
+			existing: []client.Object{tlsSecret("ClusterIssuer", "corp-acme", map[string]any{"tls.crt": tlsCrt, "tls.key": tlsKey})},
 			wantErr:  "has no ca.crt key: the unmanaged ClusterIssuer corp-acme",
 		},
 		{
 			name:       "unmanaged secret with an empty ca.crt",
 			tlsEnabled: true, issuerType: "unmanaged",
-			existing: []client.Object{tlsSecret(map[string]any{"tls.crt": tlsCrt, "tls.key": tlsKey, "ca.crt": ""})},
+			existing: []client.Object{tlsSecret("ClusterIssuer", "corp-acme", map[string]any{"tls.crt": tlsCrt, "tls.key": tlsKey, "ca.crt": ""})},
 			wantErr:  "has no ca.crt key",
+		},
+		{
+			name:       "unmanaged secret without ca.crt from a previous issuer",
+			tlsEnabled: true, issuerType: "unmanaged",
+			existing: []client.Object{tlsSecret("ClusterIssuer", "old-acme", map[string]any{"tls.crt": tlsCrt, "tls.key": tlsKey})},
+			wantKeys: []string{"tls.crt", "tls.key", "ca.crt"},
+		},
+		{
+			name:       "unmanaged secret without ca.crt from an Issuer of the same name",
+			tlsEnabled: true, issuerType: "unmanaged",
+			existing: []client.Object{tlsSecret("Issuer", "corp-acme", map[string]any{"tls.crt": tlsCrt, "tls.key": tlsKey})},
+			wantKeys: []string{"tls.crt", "tls.key", "ca.crt"},
+		},
+		{
+			name:       "unmanaged secret without ca.crt or issuer annotations",
+			tlsEnabled: true, issuerType: "unmanaged",
+			existing: []client.Object{tlsSecret("", "", map[string]any{"tls.crt": tlsCrt, "tls.key": tlsKey})},
+			wantKeys: []string{"tls.crt", "tls.key", "ca.crt"},
 		},
 		{
 			name:       "unmanaged lookup error",
