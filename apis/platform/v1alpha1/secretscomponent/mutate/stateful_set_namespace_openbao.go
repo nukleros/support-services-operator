@@ -120,8 +120,11 @@ const (
 	certManagerIssuerKindAnnotation = "cert-manager.io/issuer-kind"
 
 	// SIGHUP is the only way OpenBao reloads a listener certificate, so a
-	// background loop signals the server whenever cert-manager renews it.
-	openbaoTLSReloadWatcher = `(last=$(cksum ` + openbaoTLSDir + `/tls.crt)
+	// background loop signals the server whenever cert-manager renews it.  the
+	// server runs under sh -e, which the subshell inherits, so every cksum read is
+	// guarded: one failed read would otherwise end the watcher for the life of
+	// the pod, with nothing logged.
+	openbaoTLSReloadWatcher = `(last=$(cksum ` + openbaoTLSDir + `/tls.crt 2>/dev/null || true)
 while sleep 60; do
   cur=$(cksum ` + openbaoTLSDir + `/tls.crt 2>/dev/null || true)
   if [ -n "$cur" ] && [ "$cur" != "$last" ]; then
