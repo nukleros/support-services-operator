@@ -318,7 +318,10 @@ type SecretsComponentSpecOpenbaoTlsIssuerRef struct {
 	//
 	// unmanaged: the issuer named by openbao.tls.issuerRef.name and
 	// openbao.tls.issuerRef.kind is provided by the consumer and must already exist.
-	// No CA is created.
+	// No CA is created.  The issuer must write the issuing CA to key ca.crt of the
+	// openbao-tls Secret, as the ca and vault issuer types do, because the raft join
+	// and the bao CLI trust that file.  OpenBao is not started until the Secret has a
+	// ca.crt key.
 	//
 	// +kubebuilder:validation:Enum=managed;unmanaged
 	Type string `json:"type,omitempty"`
